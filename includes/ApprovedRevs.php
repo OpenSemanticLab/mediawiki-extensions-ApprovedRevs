@@ -118,6 +118,35 @@ class ApprovedRevs {
 		return ( !empty( $revision_id ) );
 	}
 
+	/**
+	 * Render a whole revision, all slots included, for use in a LinksUpdate.
+	 *
+	 * getParserOutput() below is handed the content of a single slot, so on a
+	 * multi-content page every other slot is dropped and the resulting update
+	 * rewrites page_props from a parse that never saw them. Where a non-main slot
+	 * emits the display title, that removes it on approval and unapproval.
+	 * Returns null when the revision cannot be rendered, so callers can fall back.
+	 *
+	 * @param Title $title
+	 * @param int|null $revID revision to render, or null for the page's current one
+	 * @return ParserOutput|null
+	 */
+	public static function getFullRevisionParserOutput( $title, $revID = null ) {
+		$services = MediaWikiServices::getInstance();
+		$revisionRecord = $revID
+			? $services->getRevisionLookup()->getRevisionById( $revID )
+			: $services->getRevisionLookup()->getRevisionByTitle( $title );
+		if ( $revisionRecord === null ) {
+			return null;
+		}
+		$wikiPage = $services->getWikiPageFactory()->newFromTitle( $title );
+		$renderedRevision = $services->getRevisionRenderer()->getRenderedRevision(
+			$revisionRecord,
+			$wikiPage->makeParserOptions( 'canonical' )
+		);
+		return $renderedRevision === null ? null : $renderedRevision->getRevisionParserOutput();
+	}
+
 	public static function getContent( $title, $revisionID = 0 ) {
 		$revisionRecord = MediaWikiServices::getInstance()->getRevisionLookup()
 			->getRevisionByTitle( $title, $revisionID );
@@ -562,18 +591,21 @@ class ApprovedRevs {
 
 		self::saveApprovedRevIDInDB( $title, $rev_id, $user, false );
 
-		// If the revision being approved is definitely the latest
-		// one, there's no need to call the parser on it.
-		if ( !$is_latest ) {
-			$content = self::getContent( $title, $rev_id );
-			$contentHandler = $content->getContentHandler();
-			$output = self::getParserOutput( $contentHandler, $content, $title, $rev_id, $user );
-			$luClass = class_exists( 'LinksUpdate' ) ? LinksUpdate::class :
-				MediaWiki\Deferred\LinksUpdate\LinksUpdate::class;
-			$u = new $luClass( $title, $output );
-			$u->doUpdate();
-			self::setPageSearchText( $title, $content );
-		}
+		// Upstream skipped this when approving the latest revision, on the grounds
+		// that the stored parse already describes it. That does not hold here: this
+		// extension's own RevisionDataUpdates hook may have replaced that parse with
+		// a main-slot-only one, leaving page_props without the entries the other
+		// slots contribute. Run the update either way. $is_latest is kept for
+		// signature compatibility.
+		$content = self::getContent( $title, $rev_id );
+		$contentHandler = $content->getContentHandler();
+		$output = self::getFullRevisionParserOutput( $title, $rev_id )
+			?? self::getParserOutput( $contentHandler, $content, $title, $rev_id, $user );
+		$luClass = class_exists( 'LinksUpdate' ) ? LinksUpdate::class :
+			MediaWiki\Deferred\LinksUpdate\LinksUpdate::class;
+		$u = new $luClass( $title, $output );
+		$u->doUpdate();
+		self::setPageSearchText( $title, $content );
 
 		$log = new LogPage( 'approval' );
 		$rev_url = $title->getFullURL( [ 'oldid' => $rev_id ] );
@@ -623,7 +655,10 @@ class ApprovedRevs {
 		if ( $egApprovedRevsBlankIfUnapproved ) {
 			$content = $contentHandler->makeEmptyContent();
 		}
-		$output = self::getParserOutput( $contentHandler, $content, $title, null, $user );
+		$output = ( $egApprovedRevsBlankIfUnapproved
+			? null
+			: self::getFullRevisionParserOutput( $title ) )
+			?? self::getParserOutput( $contentHandler, $content, $title, null, $user );
 		$luClass = class_exists( 'LinksUpdate' ) ? LinksUpdate::class :
 			MediaWiki\Deferred\LinksUpdate\LinksUpdate::class;
 		$u = new $luClass( $title, $output );

@@ -92,9 +92,33 @@ class ApprovedRevsHooks {
 			}
 		}
 
-		$editInfo = $wikiPage->prepareContentForEdit( $content, null, $user );
 		$luClass = class_exists( 'LinksUpdate' ) ? LinksUpdate::class :
 			MediaWiki\Deferred\LinksUpdate\LinksUpdate::class;
+
+		// Render the approved revision as a whole rather than just its main slot.
+		// prepareContentForEdit() below is given main-slot content only, so on a
+		// multi-content page every other slot is dropped: this update then replaces
+		// the core updates (see updateLinksAfterEdit) and rewrites page_props from a
+		// parse that never saw them. On wikis where the display title is emitted by
+		// a non-main slot that silently removes it on every approval and every
+		// subsequent edit.
+		$approvedRevID = ApprovedRevs::getApprovedRevID( $title );
+		if ( $approvedRevID ) {
+			$services = MediaWikiServices::getInstance();
+			$revisionRecord = $services->getRevisionLookup()->getRevisionById( $approvedRevID );
+			if ( $revisionRecord !== null ) {
+				$renderedRevision = $services->getRevisionRenderer()->getRenderedRevision(
+					$revisionRecord,
+					$wikiPage->makeParserOptions( 'canonical' )
+				);
+				if ( $renderedRevision !== null ) {
+					return new $luClass( $title, $renderedRevision->getRevisionParserOutput() );
+				}
+			}
+		}
+
+		// No approved revision to render (blank-if-unapproved), keep the old path.
+		$editInfo = $wikiPage->prepareContentForEdit( $content, null, $user );
 		return new $luClass( $title, $editInfo->output );
 	}
 
@@ -1133,29 +1157,48 @@ class ApprovedRevsHooks {
 	 * message is activated.
 	 */
 	public static function displayNotApprovedHeader( Article $article, &$outputDone, &$useParserCache ) {
-		global $egApprovedRevsShowNotApprovedMessage;
-		if ( !$egApprovedRevsShowNotApprovedMessage ) {
-			return;
-		}
-
-		// If we're looking at an old revision of the page, no need to
-		// display anything.
-		if ( $article->mOldId !== 0 ) {
-			return;
-		}
+		global $egApprovedRevsShowNotApprovedMessage, $egApprovedRevsShowApproveLatest;
 
 		$title = $article->getTitle();
 		if ( !ApprovedRevs::pageIsApprovable( $title ) ) {
 			return;
 		}
-		if ( ApprovedRevs::hasApprovedRevision( $title ) ) {
-			return;
-		}
-
-		$text = wfMessage( 'approvedrevs-noapprovedrevision' )->escaped();
 
 		$context = $article->getContext();
 		$out = $context->getOutput();
+		$approvedRevID = ApprovedRevs::getApprovedRevID( $title );
+		$displayedRevID = $article->mOldId !== 0 ? $article->mOldId : $title->getLatestRevID();
+
+		$parts = [];
+
+		// State that the page has no approved revision at all. As before, this is
+		// only shown on the current revision.
+		if ( $egApprovedRevsShowNotApprovedMessage && $article->mOldId === 0 && !$approvedRevID ) {
+			$parts[] = wfMessage( 'approvedrevs-noapprovedrevision' )->escaped();
+		}
+
+		// Offer to approve the revision being displayed, so that approving does not
+		// require a detour via the history page. Skipped when it is already the
+		// approved one, and when a newer revision has been approved, where approving
+		// the displayed (older) revision would be a step backwards. Revision ids
+		// increase monotonically, so comparing them needs no extra lookup.
+		if ( $egApprovedRevsShowApproveLatest
+			&& $displayedRevID
+			&& $displayedRevID != $approvedRevID
+			&& ( !$approvedRevID || $approvedRevID < $displayedRevID )
+			&& ApprovedRevs::userCanApprove( $context->getUser(), $title )
+		) {
+			$parts[] = Html::element( 'a',
+				[ 'href' => $title->getLocalUrl( [ 'action' => 'approve', 'oldid' => $displayedRevID ] ) ],
+				wfMessage( 'approvedrevs-approvethisrev' )->text()
+			);
+		}
+
+		if ( $parts === [] ) {
+			return;
+		}
+		$text = implode( '&#160;', $parts );
+
 		if ( $out->getSubtitle() != '' ) {
 			$out->addSubtitle( '<br />' . $text );
 		} else {
