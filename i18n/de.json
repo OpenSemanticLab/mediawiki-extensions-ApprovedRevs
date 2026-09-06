@@ -59,5 +59,10 @@
 	"apihelp-approve-param-revid": "Die Versionskennung, die bestätigt werden soll.",
 	"apihelp-approve-param-unapprove": "Falls festgelegt, wird die Bestätigung der Version zurückgenommen und nicht die Version bestätigt.",
 	"apihelp-approve-example-1": "Bestätigt die Version 12345",
-	"apihelp-approve-example-2": "Nimmt die Bestätigung der Version 12345 zurück"
+	"apihelp-approve-example-2": "Nimmt die Bestätigung der Version 12345 zurück",
+	"approvedrevs-approveattachmentssuccess": "{{PLURAL:$1|Diese Datei wurde|Diese $1 Dateien wurden}} in der aktuellen Version bestätigt: $2",
+	"approvedrevs-approveattachmentsskipped": "{{PLURAL:$1|Diese Datei wurde|Diese $1 Dateien wurden}} nicht bestätigt: $2",
+	"approvedrevs-approvelatestwithfiles": "Neueste Version mit {{PLURAL:$1|der eingebundenen Datei|allen $1 eingebundenen Dateien}} bestätigen.",
+	"approvedrevs-filesnotapproved": "{{PLURAL:$1|Eine eingebundene Datei ist|$1 eingebundene Dateien sind}} in der aktuellen Version nicht bestätigt.",
+	"approvedrevs-filealsoembeddedin": "Auch eingebunden in {{PLURAL:$1|einer weiteren Seite|$1 weiteren Seiten}}: $2"
 }

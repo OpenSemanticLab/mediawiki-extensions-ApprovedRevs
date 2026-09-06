@@ -10,7 +10,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "hook",
 	"requires": {
-		"MediaWiki": ">= 1.38.0"
+		"MediaWiki": ">= 1.43.0"
 	},
 	"GroupPermissions": {
 		"sysop": {
@@ -74,7 +74,8 @@
 		"ARApproveAction": "includes/ARApproveAction.php",
 		"ARUnapproveAction": "includes/ARUnapproveAction.php",
 		"ARApproveFileAction": "includes/ARApproveFileAction.php",
-		"ARUnapproveFileAction": "includes/ARUnapproveFileAction.php"
+		"ARUnapproveFileAction": "includes/ARUnapproveFileAction.php",
+		"ARApproveAllAction": "includes/ARApproveAllAction.php"
 	},
 	"ResourceModules": {
 		"ext.ApprovedRevs": {
@@ -89,7 +90,8 @@
 		"approve": "ARApproveAction",
 		"unapprove": "ARUnapproveAction",
 		"approvefile": "ARApproveFileAction",
-		"unapprovefile": "ARUnapproveFileAction"
+		"unapprovefile": "ARUnapproveFileAction",
+		"approveall": "ARApproveAllAction"
 	},
 	"Hooks": {
 		"PageSaveComplete": [
@@ -146,7 +148,8 @@
 		"ApprovedRevsAutomaticApprovals": true,
 		"ApprovedRevsFileAutomaticApprovals": true,
 		"ApprovedRevsShowApproveLatest": false,
-		"ApprovedRevsShowNotApprovedMessage": false
+		"ApprovedRevsShowNotApprovedMessage": false,
+		"ApprovedRevsApproveFilesWithPage": false
 	},
 	"manifest_version": 1
 }

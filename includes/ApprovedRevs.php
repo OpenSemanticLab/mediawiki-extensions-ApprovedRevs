@@ -33,6 +33,9 @@ class ApprovedRevs {
 
 	private static $mApprovedRevsNamespaces;
 
+	/** How many embedding pages to name, and to refresh, for one file. */
+	private const MAX_SHARED_PAGES = 50;
+
 	/**
 	 * Get array of approvable namespaces. Handles backwards compatibility.
 	 */
@@ -108,6 +111,145 @@ class ApprovedRevs {
 		$revID = $dbr->selectField( 'approved_revs', 'rev_id', [ 'page_id' => $pageID ] );
 		self::$mApprovedRevIDForPage[$pageID] = $revID;
 		return $revID;
+	}
+
+	/**
+	 * The files a page embeds, as titles.
+	 *
+	 * Read from `imagelinks`, which MediaWiki maintains for every file a page
+	 * renders, so this works whatever a wiki uses to model attachments.
+	 *
+	 * Like every links table it reflects the approved revision. A file first
+	 * embedded by a pending revision is not listed until that revision is
+	 * approved.
+	 *
+	 * @param Title $title
+	 * @return Title[] Empty when the feature is off, or the page embeds nothing.
+	 */
+	public static function getEmbeddedFiles( $title ) {
+		global $egApprovedRevsApproveFilesWithPage;
+
+		if ( !$egApprovedRevsApproveFilesWithPage || !$title->exists() ) {
+			return [];
+		}
+
+		$dbr = self::getReadDB();
+		$rows = $dbr->select(
+			'imagelinks',
+			'il_to',
+			[ 'il_from' => $title->getArticleID() ],
+			__METHOD__,
+			[ 'ORDER BY' => 'il_to' ]
+		);
+
+		$files = [];
+		foreach ( $rows as $row ) {
+			$fileTitle = Title::makeTitleSafe( NS_FILE, $row->il_to );
+			if ( $fileTitle !== null ) {
+				$files[] = $fileTitle;
+			}
+		}
+
+		return $files;
+	}
+
+	/**
+	 * Which of these files are not approved at their current version.
+	 *
+	 * One query for all of them: the current version and the approved one are
+	 * in two tables keyed by file name.
+	 *
+	 * @param Title[] $files
+	 * @return string[] Database keys of the files whose current version is not
+	 *   the approved one, including those never approved.
+	 */
+	public static function getUnapprovedFiles( array $files ) {
+		if ( $files === [] ) {
+			return [];
+		}
+
+		$names = [];
+		foreach ( $files as $file ) {
+			$names[] = $file->getDBkey();
+		}
+
+		$dbr = self::getReadDB();
+		$rows = $dbr->select(
+			[ 'image', 'approved_revs_files' ],
+			[ 'img_name', 'img_sha1', 'approved_sha1' ],
+			[ 'img_name' => $names ],
+			__METHOD__,
+			[],
+			[ 'approved_revs_files' => [ 'LEFT JOIN', 'img_name = file_title' ] ]
+		);
+
+		$unapproved = [];
+		$seen = [];
+		foreach ( $rows as $row ) {
+			$seen[$row->img_name] = true;
+			if ( $row->approved_sha1 === null || $row->approved_sha1 !== $row->img_sha1 ) {
+				$unapproved[] = $row->img_name;
+			}
+		}
+
+		// A name with no row in `image` is either a red link or a file from a
+		// foreign repository. Neither has a local approved version, and calling
+		// them approved would report a page as fully reviewed when it is not.
+		foreach ( $names as $name ) {
+			if ( !isset( $seen[$name] ) ) {
+				$unapproved[] = $name;
+			}
+		}
+
+		return $unapproved;
+	}
+
+	/**
+	 * The other pages embedding each of these files.
+	 *
+	 * Approving a file approves it for every page that embeds it, so a reviewer
+	 * needs to see which other pages are affected.
+	 *
+	 * One query for the whole set, joined to `page` for the titles.
+	 *
+	 * @param Title[] $files
+	 * @param Title $excluding The page being reviewed.
+	 * @return array<string,Title[]> File database key => the other pages.
+	 */
+	public static function getOtherPagesEmbedding( array $files, $excluding ) {
+		if ( $files === [] ) {
+			return [];
+		}
+
+		$names = [];
+		foreach ( $files as $file ) {
+			$names[] = $file->getDBkey();
+		}
+
+		$dbr = self::getReadDB();
+		$rows = $dbr->select(
+			[ 'imagelinks', 'page' ],
+			[ 'il_to', 'page_namespace', 'page_title' ],
+			[
+				'il_to' => $names,
+				$dbr->expr( 'il_from', '!=', $excluding->getArticleID() ),
+			],
+			__METHOD__,
+			// Bounded: a file embedded by a template can be on tens of
+			// thousands of pages, and this is rendered into a page header.
+			[ 'ORDER BY' => [ 'il_to', 'page_title' ], 'LIMIT' => self::MAX_SHARED_PAGES ],
+			[ 'page' => [ 'JOIN', 'page_id = il_from' ] ]
+		);
+
+		$others = [];
+		foreach ( $rows as $row ) {
+			$title = Title::makeTitleSafe( $row->page_namespace, $row->page_title );
+			if ( $title !== null ) {
+				$others[$row->il_to][] = $title;
+			}
+		}
+
+		return $others;
 	}
 
 	/**

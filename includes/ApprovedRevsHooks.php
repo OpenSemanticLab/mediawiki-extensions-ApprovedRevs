@@ -1158,6 +1158,7 @@ class ApprovedRevsHooks {
 	 */
 	public static function displayNotApprovedHeader( Article $article, &$outputDone, &$useParserCache ) {
 		global $egApprovedRevsShowNotApprovedMessage, $egApprovedRevsShowApproveLatest;
+		global $egApprovedRevsApproveFilesWithPage;
 
 		$title = $article->getTitle();
 		if ( !ApprovedRevs::pageIsApprovable( $title ) ) {
@@ -1182,16 +1183,60 @@ class ApprovedRevsHooks {
 		// approved one, and when a newer revision has been approved, where approving
 		// the displayed (older) revision would be a step backwards. Revision ids
 		// increase monotonically, so comparing them needs no extra lookup.
-		if ( $egApprovedRevsShowApproveLatest
-			&& $displayedRevID
+		// Skip when the displayed revision is already approved, and when a newer
+		// one is, since approving an older revision would be a step backwards.
+		// Revision ids increase, so no extra lookup is needed to compare them.
+		$revisionNeedsApproval = $displayedRevID
 			&& $displayedRevID != $approvedRevID
-			&& ( !$approvedRevID || $approvedRevID < $displayedRevID )
+			&& ( !$approvedRevID || $approvedRevID < $displayedRevID );
+
+		// Files are a separate question from the revision: a page can be at its
+		// approved revision and still embed a file whose current version is not
+		// approved.
+		$files = $egApprovedRevsApproveFilesWithPage
+			? ApprovedRevs::getEmbeddedFiles( $title )
+			: [];
+		$unapprovedFiles = $files === [] ? [] : ApprovedRevs::getUnapprovedFiles( $files );
+		$filesNeedApproval = $unapprovedFiles !== [];
+
+		if ( !$revisionNeedsApproval && !$filesNeedApproval ) {
+			// Nothing to offer, so nothing is asked of the permission check,
+			// which costs two queries for a user who does not hold the right.
+			$files = [];
+		} elseif ( $egApprovedRevsShowApproveLatest
 			&& ApprovedRevs::userCanApprove( $context->getUser(), $title )
 		) {
-			$parts[] = Html::element( 'a',
-				[ 'href' => $title->getLocalUrl( [ 'action' => 'approve', 'oldid' => $displayedRevID ] ) ],
-				wfMessage( 'approvedrevs-approvethisrev' )->text()
-			);
+			$user = $context->getUser();
+
+			// Offer to approve the revision being displayed, so that approving
+			// does not require a detour via the history page.
+			if ( $revisionNeedsApproval ) {
+				$parts[] = Html::element( 'a',
+					[ 'href' => $title->getLocalUrl(
+						[ 'action' => 'approve', 'oldid' => $displayedRevID ] ) ],
+					wfMessage( 'approvedrevs-approvethisrev' )->text()
+				);
+			}
+
+			if ( $files !== [] ) {
+				// The wording says "latest" because a file is embedded by name
+				// rather than by version, so only the latest of each can be
+				// approved together. The token is required by the action, which
+				// writes.
+				$parts[] = Html::element( 'a',
+					[ 'href' => $title->getLocalUrl( [
+						'action' => 'approveall',
+						'token' => $user->getEditToken( 'approveall' ),
+					] ) ],
+					wfMessage( 'approvedrevs-approvelatestwithfiles' )
+						->numParams( count( $files ) )->text()
+				);
+				if ( $filesNeedApproval ) {
+					$parts[] = wfMessage( 'approvedrevs-filesnotapproved' )
+						->numParams( count( $unapprovedFiles ) )->escaped();
+				}
+				$parts[] = self::embeddedFileList( $files, $unapprovedFiles, $context );
+			}
 		}
 
 		if ( $parts === [] ) {
@@ -1204,6 +1249,71 @@ class ApprovedRevsHooks {
 		} else {
 			$out->setSubtitle( $text );
 		}
+	}
+
+	/**
+	 * The files the approve-all link would approve, as links.
+	 *
+	 * Names them so a reviewer can see what they are approving. Files already
+	 * approved at their current version are marked as such, leaving the rest as
+	 * what is outstanding.
+	 *
+	 * @param Title[] $files
+	 * @param string[] $unapprovedFiles Database keys of the ones not approved.
+	 * @param IContextSource $context
+	 * @return string HTML
+	 */
+	private static function embeddedFileList( array $files, array $unapprovedFiles, $context ) {
+		$unapproved = array_fill_keys( $unapprovedFiles, true );
+		$linkRenderer = MediaWikiServices::getInstance()->getLinkRenderer();
+		$language = $context->getLanguage();
+
+		// Only for files that would change. An already approved file affects
+		// nobody else.
+		$shared = ApprovedRevs::getOtherPagesEmbedding(
+			array_values( array_filter(
+				$files,
+				static function ( $file ) use ( $unapproved ) {
+					return isset( $unapproved[$file->getDBkey()] );
+				}
+			) ),
+			$context->getTitle() ?: Title::newMainPage()
+		);
+
+		$items = [];
+		foreach ( $files as $file ) {
+			$isUnapproved = isset( $unapproved[$file->getDBkey()] );
+			$label = ApprovedRevs::getDisplayTitle( $file );
+			$line = $linkRenderer->makeLink( $file, $label );
+
+			$elsewhere = $shared[$file->getDBkey()] ?? [];
+			if ( $elsewhere !== [] ) {
+				$links = [];
+				foreach ( $elsewhere as $other ) {
+					$links[] = $linkRenderer->makeLink( $other, ApprovedRevs::getDisplayTitle( $other ) );
+				}
+				$line .= ' ' . Html::rawElement( 'span',
+					[ 'class' => 'approvedrevs-file-shared' ],
+					wfMessage( 'approvedrevs-filealsoembeddedin' )
+						->numParams( count( $links ) )
+						->rawParams( $language->listToText( $links ) )
+						->escaped()
+				);
+			}
+
+			$items[] = Html::rawElement(
+				'li',
+				[ 'class' => $isUnapproved
+					? 'approvedrevs-file-unapproved'
+					: 'approvedrevs-file-approved' ],
+				$line
+			);
+		}
+
+		return Html::rawElement( 'ul',
+			[ 'class' => 'approvedrevs-embedded-files' ],
+			implode( '', $items )
+		);
 	}
 
 	/**

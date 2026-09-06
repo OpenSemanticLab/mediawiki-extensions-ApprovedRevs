@@ -45,3 +45,31 @@ tr.approved-revision td:first-child {
 tr.approved-revision td:last-child {
 	border-right: solid #00af89 2px !important;
 }
+
+/* The list of files an approve-all link would approve. */
+.approvedrevs-embedded-files {
+	margin: 0.2em 0 0 1.6em;
+}
+
+.approvedrevs-embedded-files li {
+	list-style: none;
+}
+
+/* Without this the list says nothing: approved and outstanding files look
+   the same, which is the one thing the list exists to distinguish. */
+.approvedrevs-file-unapproved::before {
+	content: "\25CF";
+	color: #b32424;
+	margin-right: 0.4em;
+}
+
+.approvedrevs-file-approved::before {
+	content: "\25CF";
+	color: #14866d;
+	margin-right: 0.4em;
+}
+
+.approvedrevs-file-shared {
+	color: #54595d;
+	font-size: 90%;
+}

@@ -55,5 +55,10 @@
 	"apihelp-approve-param-revid": "The revision ID for which to approve.",
 	"apihelp-approve-param-unapprove": "If set, revision will be unapproved rather than approved.",
 	"apihelp-approve-example-1": "Approve Revision 12345",
-	"apihelp-approve-example-2": "Unapprove Revision 12345"
+	"apihelp-approve-example-2": "Unapprove Revision 12345",
+	"approvedrevs-approveattachmentssuccess": "{{PLURAL:$1|This file has|These $1 files have}} been approved at {{PLURAL:$1|its|their}} current version: $2",
+	"approvedrevs-approveattachmentsskipped": "{{PLURAL:$1|This file was|These $1 files were}} left unapproved: $2",
+	"approvedrevs-approvelatestwithfiles": "Approve latest with {{PLURAL:$1|the embedded file|all $1 embedded files}}.",
+	"approvedrevs-filesnotapproved": "{{PLURAL:$1|One embedded file is|$1 embedded files are}} not approved at the current version.",
+	"approvedrevs-filealsoembeddedin": "Also embedded in {{PLURAL:$1|one other page|$1 other pages}}: $2"
 }

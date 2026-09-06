@@ -62,5 +62,10 @@
 	"apihelp-approve-param-revid": "{{doc-apihelp-param|approve|revid}}",
 	"apihelp-approve-param-unapprove": "{{doc-apihelp-param|approve|unapprove}}",
 	"apihelp-approve-example-1": "{{doc-apihelp-example|approve}}",
-	"apihelp-approve-example-2": "{{doc-apihelp-example|approve}}"
+	"apihelp-approve-example-2": "{{doc-apihelp-example|approve}}",
+	"approvedrevs-approveattachmentssuccess": "Shown after approving. Parameters:\n* $1 - number of files approved\n* $2 - their names, as a list",
+	"approvedrevs-approveattachmentsskipped": "Shown after approving, when some files could not be approved. Parameters:\n* $1 - number left unapproved\n* $2 - their names, as a list",
+	"approvedrevs-approvelatestwithfiles": "Link offering to approve the latest revision of a page together with the current version of every file it embeds. Parameters:\n* $1 - number of embedded files",
+	"approvedrevs-filesnotapproved": "Warning shown when a page is approved but files it embeds are not. Parameters:\n* $1 - number of unapproved files",
+	"approvedrevs-filealsoembeddedin": "Warning that approving this file affects other pages. Parameters:\n* $1 - number of other pages\n* $2 - links to them"
 }
