@@ -75,7 +75,8 @@
 		"ARUnapproveAction": "includes/ARUnapproveAction.php",
 		"ARApproveFileAction": "includes/ARApproveFileAction.php",
 		"ARUnapproveFileAction": "includes/ARUnapproveFileAction.php",
-		"ARApproveAllAction": "includes/ARApproveAllAction.php"
+		"ARApproveAllAction": "includes/ARApproveAllAction.php",
+		"ApprovedRevsSemanticHooks": "includes/ApprovedRevsSemanticHooks.php"
 	},
 	"ResourceModules": {
 		"ext.ApprovedRevs": {
@@ -124,12 +125,18 @@
 		],
 		"OutputPageBodyAttributes": "ApprovedRevsHooks::addBodyClass",
 		"ImagePageFileHistoryLine": "ApprovedRevsHooks::onImagePageFileHistoryLine",
-		"UploadComplete": "ApprovedRevsHooks::setLatestFileRevAsApproved",
+		"UploadComplete": [
+			"ApprovedRevsHooks::setLatestFileRevAsApproved",
+			"ApprovedRevsHooks::refreshPagesEmbeddingFile"
+		],
 		"BeforeParserFetchFileAndTitle": "ApprovedRevsHooks::modifyFileLinks",
 		"ImagePageFindFile": "ApprovedRevsHooks::onImagePageFindFile",
 		"FileDeleteComplete": "ApprovedRevsHooks::onFileDeleteComplete",
 		"wgQueryPages": "ApprovedRevsHooks::onwgQueryPages",
-		"MpdfGetArticle": "ApprovedRevsHooks::onMpdfGetArticle"
+		"MpdfGetArticle": "ApprovedRevsHooks::onMpdfGetArticle",
+		"SMW::Property::initProperties": "ApprovedRevsSemanticHooks::onInitProperties",
+		"SMW::Store::BeforeDataUpdateComplete": "ApprovedRevsSemanticHooks::onBeforeDataUpdateComplete",
+		"LinksUpdateComplete": "ApprovedRevsHooks::refreshStatusOfNewPage"
 	},
 	"config": {
 		"_prefix": "eg",

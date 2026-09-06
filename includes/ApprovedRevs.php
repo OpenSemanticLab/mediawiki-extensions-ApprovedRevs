@@ -33,6 +33,9 @@ class ApprovedRevs {
 
 	private static $mApprovedRevsNamespaces;
 
+	/** @var array Files whose embedders were already refreshed this request */
+	private static $mRefreshedEmbedders = [];
+
 	/** How many embedding pages to name, and to refresh, for one file. */
 	private const MAX_SHARED_PAGES = 50;
 
@@ -250,6 +253,103 @@ class ApprovedRevs {
 		}
 
 		return $others;
+	}
+
+	/**
+	 * Update the pages embedding a file after its approval state changes.
+	 *
+	 * Uploading or approving a file changes the file approval state of every
+	 * page embedding it, without any of those pages being edited. MediaWiki
+	 * purges their rendering on upload but does not recompute stored data.
+	 *
+	 * A purge only marks the page, so the store is corrected on the next parse,
+	 * which may never happen. Semantic MediaWiki's update job does it directly.
+	 * Its forced flag is needed because the page is still at the revision that
+	 * was stored, which would otherwise count as already up to date.
+	 *
+	 * The purge stays for the parser cache, which the job does not touch.
+	 *
+	 * @param Title $fileTitle
+	 */
+	public static function refreshPagesEmbedding( $fileTitle ) {
+		global $egApprovedRevsApproveFilesWithPage;
+
+		if ( !$egApprovedRevsApproveFilesWithPage || !$fileTitle instanceof Title ) {
+			return;
+		}
+
+		// An upload that is approved as it arrives reaches this twice, once
+		// through the upload hook and once through the approval.
+		$key = $fileTitle->getDBkey();
+		if ( isset( self::$mRefreshedEmbedders[$key] ) ) {
+			return;
+		}
+		self::$mRefreshedEmbedders[$key] = true;
+
+		$dbr = self::getReadDB();
+		$rows = $dbr->select(
+			[ 'imagelinks', 'page' ],
+			[ 'page_namespace', 'page_title' ],
+			[ 'il_to' => $fileTitle->getDBkey() ],
+			__METHOD__,
+			// Files used by very many pages are template assets rather than
+			// attachments. Refreshing all of them on every upload is not worth
+			// the cost.
+			[ 'LIMIT' => self::MAX_SHARED_PAGES ],
+			[ 'page' => [ 'JOIN', 'page_id = il_from' ] ]
+		);
+
+		$titles = [];
+		foreach ( $rows as $row ) {
+			$title = Title::makeTitleSafe( $row->page_namespace, $row->page_title );
+			if ( $title !== null ) {
+				$titles[] = $title;
+			}
+		}
+
+		if ( $titles === [] ) {
+			return;
+		}
+
+		DeferredUpdates::addCallableUpdate( static function () use ( $titles ) {
+			$services = MediaWikiServices::getInstance();
+			$hasSemanticMediaWiki = class_exists( '\\SMW\\MediaWiki\\Jobs\\UpdateJob' );
+
+			foreach ( $titles as $title ) {
+				$services->getWikiPageFactory()->newFromTitle( $title )->doPurge();
+
+				if ( $hasSemanticMediaWiki ) {
+					$services->getJobQueueGroup()->lazyPush(
+						new \SMW\MediaWiki\Jobs\UpdateJob(
+							$title,
+							[ \SMW\MediaWiki\Jobs\UpdateJob::FORCED_UPDATE => true ]
+						)
+					);
+				}
+			}
+		} );
+	}
+
+	/**
+	 * A page's display title, falling back to its name.
+	 *
+	 * Raw upload names are hard to recognise, and a wiki that sets display
+	 * titles keeps them in page_props.
+	 *
+	 * @param Title $title
+	 * @return string
+	 */
+	public static function getDisplayTitle( $title ) {
+		$props = MediaWikiServices::getInstance()->getPageProps();
+		$values = $props->getProperties( $title, 'displaytitle' );
+		$displayTitle = reset( $values );
+
+		if ( is_string( $displayTitle ) && $displayTitle !== '' ) {
+			// page_props holds it as HTML, and this goes through a link label.
+			return Sanitizer::stripAllTags( $displayTitle );
+		}
+
+		return $title->getText();
 	}
 
 	/**
@@ -889,6 +989,8 @@ class ApprovedRevs {
 			'ApprovedRevsFileRevisionApproved',
 			[ $parser, $title, $timestamp, $sha1 ]
 		);
+
+		self::refreshPagesEmbedding( $title );
 	}
 
 	public static function unsetApprovedFileInDB( $title, User $user ) {
@@ -920,6 +1022,8 @@ class ApprovedRevs {
 		MediaWikiServices::getInstance()->getHookContainer()->run(
 			'ApprovedRevsFileRevisionUnapproved', [ $parser, $title ]
 		);
+
+		self::refreshPagesEmbedding( $title );
 	}
 
 	public static function clearApprovedFileInfo( Title $fileTitle ) {

@@ -1317,6 +1317,108 @@ class ApprovedRevsHooks {
 	}
 
 	/**
+	 * Hook: UploadComplete
+	 *
+	 * A new version of a file changes the file approval state of every page
+	 * embedding it. MediaWiki purges their rendering; this updates their stored
+	 * data, which it does not.
+	 *
+	 * @param UploadBase $uploadBase
+	 */
+	public static function refreshPagesEmbeddingFile( $uploadBase ) {
+		ApprovedRevs::refreshPagesEmbedding( $uploadBase->getTitle() );
+	}
+
+	/**
+	 * Hook: LinksUpdateComplete
+	 *
+	 * Write the approval status of a newly created page once it can be known.
+	 *
+	 * A page can declare itself approvable with __APPROVEDREVS__ coming from a
+	 * template or a non-main slot instead of its own wikitext. During the first
+	 * save the resulting page property does not exist yet, pageIsApprovable()
+	 * answers false, and no approval status is stored at all.
+	 *
+	 * By this hook the page properties are written. Restricted to first
+	 * revisions of pages that declare themselves, so other saves are unaffected.
+	 *
+	 * @param LinksUpdate $linksUpdate
+	 */
+	public static function refreshStatusOfNewPage( $linksUpdate ) {
+		global $egApprovedRevsApproveFilesWithPage;
+
+		// LinksUpdateComplete fires for every save and every refreshLinks job
+		// on the wiki, so this returns before touching the database when the
+		// feature is off.
+		if ( !$egApprovedRevsApproveFilesWithPage
+			|| !class_exists( '\\SMW\\MediaWiki\\Jobs\\UpdateJob' )
+		) {
+			return;
+		}
+
+		$title = $linksUpdate->getTitle();
+
+		// A page approvable by namespace was already known to be approvable
+		// during the save, so its status was stored then.
+		if ( in_array( $title->getNamespace(), ApprovedRevs::getApprovableNamespaces() ) ) {
+			return;
+		}
+
+		$articleID = $title->getArticleID();
+		if ( !$articleID ) {
+			return;
+		}
+
+		$services = MediaWikiServices::getInstance();
+		$dbw = $services->getConnectionProvider()->getPrimaryDatabase();
+
+		// Still on its first revision. Read from the database because
+		// $linksUpdate->getRevisionRecord() is null for updates that did not
+		// come from an edit, which includes the ones running after the page
+		// property appears.
+		$parentId = $dbw->newSelectQueryBuilder()
+			->select( 'rev_parent_id' )
+			->from( 'revision' )
+			->join( 'page', null, 'page_latest = rev_id' )
+			->where( [ 'page_id' => $articleID ] )
+			->caller( __METHOD__ )
+			->fetchField();
+
+		if ( $parentId === false || (int)$parentId !== 0 ) {
+			return;
+		}
+
+		// Not pageIsApprovable(): it reads a replica and caches its answer per
+		// request, and during this page's save it was asked before the property
+		// existed. The write connection has the current answer.
+		$declaresItself = (bool)$dbw->newSelectQueryBuilder()
+			->select( '1' )
+			->from( 'page_props' )
+			->where( [
+				'pp_page' => $articleID,
+				'pp_propname' => [
+					'approvedrevs',
+					'approvedrevs-approver-users',
+					'approvedrevs-approver-groups',
+				],
+			] )
+			->caller( __METHOD__ )
+			->fetchField();
+
+		if ( !$declaresItself ) {
+			return;
+		}
+
+		// The job collapses duplicates, so firing more than once is harmless.
+		$services->getJobQueueGroup()->lazyPush(
+			new \SMW\MediaWiki\Jobs\UpdateJob(
+				$title,
+				[ \SMW\MediaWiki\Jobs\UpdateJob::FORCED_UPDATE => true ]
+			)
+		);
+	}
+
+	/**
 	 * Add a class to the <body> tag indicating the approval status
 	 * of this page, so it can be styled accordingly.
 	 */
